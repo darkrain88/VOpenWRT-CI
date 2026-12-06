@@ -1,0 +1,181 @@
+diff --git a/developer_tools/vpnserver-jsonrpc-clients/README.html b/developer_tools/vpnserver-jsonrpc-clients/README.html
+--- a/developer_tools/vpnserver-jsonrpc-clients/README.html
++++ b/developer_tools/vpnserver-jsonrpc-clients/README.html
+@@ -30,6 +30,7 @@
+ <ul>
+ <li>Older versions of SoftEther VPN before June 2019 don't support JSON-RPC APIs.</li>
+ <li>If you want to completely disable the JSON-RPC on your VPN Server, set the <code>DisableJsonRpcWebApi</code> variable to <code>true</code> on the <code>vpn_server.config</code>.</li>
++<li>You may also restrict access to JSON-RPC API to a specific subnet, e.g. your internal network, by setting the <code>JsonRpcWebApiAllowedSubnet</code> variable to, for example, <code>192.168.0.0/16</code>.</li>
+ </ul>
+ <h3 id="json-rpc-specification">JSON-RPC specification</h3>
+ <p>You must use HTTPS 1.1 <code>POST</code> method to call each of JSON-RPC APIs.<br />
+diff --git a/developer_tools/vpnserver-jsonrpc-clients/README.md b/developer_tools/vpnserver-jsonrpc-clients/README.md
+--- a/developer_tools/vpnserver-jsonrpc-clients/README.md
++++ b/developer_tools/vpnserver-jsonrpc-clients/README.md
+@@ -25,6 +25,7 @@
+ 
+   - Older versions of SoftEther VPN before June 2019 don't support JSON-RPC APIs.
+   - If you want to completely disable the JSON-RPC on your VPN Server, set the `DisableJsonRpcWebApi` variable to `true` on the `vpn_server.config`.
++  - You may also restrict access to JSON-RPC API to a specific subnet, e.g. your internal network, by setting the `JsonRpcWebApiAllowedSubnet` variable to, for example, `192.168.0.0/16`.
+ 
+ 
+ ### JSON-RPC specification
+diff --git a/developer_tools/vpnserver-jsonrpc-codegen/Templates/doc.txt b/developer_tools/vpnserver-jsonrpc-codegen/Templates/doc.txt
+--- a/developer_tools/vpnserver-jsonrpc-codegen/Templates/doc.txt
++++ b/developer_tools/vpnserver-jsonrpc-codegen/Templates/doc.txt
+@@ -25,6 +25,7 @@
+ 
+   - Older versions of SoftEther VPN before June 2019 don't support JSON-RPC APIs.
+   - If you want to completely disable the JSON-RPC on your VPN Server, set the `DisableJsonRpcWebApi` variable to `true` on the `vpn_server.config`.
++  - You may also restrict access to JSON-RPC API to a specific subnet, e.g. your internal network, by setting the `JsonRpcWebApiAllowedSubnet` variable to, for example, `192.168.0.0/16`.
+ 
+ 
+ ### JSON-RPC specification
+diff --git a/src/Cedar/Protocol.c b/src/Cedar/Protocol.c
+--- a/src/Cedar/Protocol.c
++++ b/src/Cedar/Protocol.c
+@@ -5758,6 +5758,7 @@
+ 	UINT num = 0, max = 19;
+ 	SERVER *server;
+ 	char *vpn_http_target = HTTP_VPN_TARGET2;
++	bool disableJsonRpcWebApi;
+ 	// Validate arguments
+ 	if (c == NULL)
+ 	{
+@@ -5768,6 +5769,15 @@
+ 
+ 	s = c->FirstSock;
+ 
++	disableJsonRpcWebApi = server->DisableJsonRpcWebApi;
++	if (!disableJsonRpcWebApi && !IsZeroIP(&server->JsonRpcWebApiAllowedSubnetAddr)
++				&& !IsZeroIP(&server->JsonRpcWebApiAllowedSubnetMask)) {
++		// restrict JSON-RPC Web API to specified subnet only
++		if (!IsInSameNetwork(&s->RemoteIP, &server->JsonRpcWebApiAllowedSubnetAddr, &server->JsonRpcWebApiAllowedSubnetMask)) {
++			disableJsonRpcWebApi = true;
++		}
++	}
++
+ 	while (true)
+ 	{
+ 		bool not_found_error = false;
+@@ -5800,7 +5810,7 @@
+ 			// Receive the data since it's POST
+ 			data_size = GetContentLength(h);
+ 
+-			if (server->DisableJsonRpcWebApi == false)
++			if (disableJsonRpcWebApi == false)
+ 			{
+ 				if (StrCmpi(h->Target, "/api") == 0 || StrCmpi(h->Target, "/api/") == 0)
+ 				{
+@@ -5885,7 +5895,7 @@
+ 		}
+ 		else if (StrCmpi(h->Method, "OPTIONS") == 0)
+ 		{
+-			if (server->DisableJsonRpcWebApi == false)
++			if (disableJsonRpcWebApi == false)
+ 			{
+ 				if (StrCmpi(h->Target, "/api") == 0 || StrCmpi(h->Target, "/api/") == 0 || StartWith(h->Target, "/admin"))
+ 				{
+@@ -5957,7 +5967,7 @@
+ 					BUF *b = NULL;
+ 					*error_detail_str = "HTTP_ROOT";
+ 
+-					if (server->DisableJsonRpcWebApi == false)
++					if (disableJsonRpcWebApi == false)
+ 					{
+ 						b = ReadDump("|wwwroot/index.html");
+ 					}
+@@ -6037,7 +6047,7 @@
+ 
+ 					if (b == false)
+ 					{
+-						if (server->DisableJsonRpcWebApi == false)
++						if (disableJsonRpcWebApi == false)
+ 						{
+ 							if (StartWith(h->Target, "/api?") || StartWith(h->Target, "/api/") || StrCmpi(h->Target, "/api") == 0)
+ 							{
+diff --git a/src/Cedar/Server.c b/src/Cedar/Server.c
+--- a/src/Cedar/Server.c
++++ b/src/Cedar/Server.c
+@@ -30,6 +30,7 @@
+ #include "Mayaqua/Internat.h"
+ #include "Mayaqua/Memory.h"
+ #include "Mayaqua/Microsoft.h"
++#include "Mayaqua/Network.h"
+ #include "Mayaqua/Object.h"
+ #include "Mayaqua/OS.h"
+ #include "Mayaqua/Pack.h"
+@@ -6046,6 +6047,15 @@
+ 		// Disable JSON-RPC Web API
+ 		s->DisableJsonRpcWebApi = CfgGetBool(f, "DisableJsonRpcWebApi");
+ 
++		char tmpaddr[MAX_PATH];
++		if (CfgGetStr(f, "JsonRpcWebApiAllowedSubnet", tmpaddr, sizeof(tmpaddr))) {
++			IP _subnet, _mask;
++			if (ParseIpAndMask46(tmpaddr, &_subnet, &_mask)) {
++				s->JsonRpcWebApiAllowedSubnetAddr = _subnet;
++				s->JsonRpcWebApiAllowedSubnetMask = _mask;
++			}
++		}
++
+ 		// Bits of Diffie-Hellman parameters
+ 		c->DhParamBits = CfgGetInt(f, "DhParamBits");
+ 		if (c->DhParamBits == 0)
+@@ -6379,6 +6389,11 @@
+ 
+ 		// Disable JSON-RPC Web API
+ 		CfgAddBool(f, "DisableJsonRpcWebApi", s->DisableJsonRpcWebApi);
++
++		char tmpaddr[MAX_PATH];
++		IPAndMaskToStr(tmpaddr, sizeof(tmpaddr),
++			&s->JsonRpcWebApiAllowedSubnetAddr, &s->JsonRpcWebApiAllowedSubnetMask);
++		CfgAddStr(f, "JsonRpcWebApiAllowedSubnet", tmpaddr);
+ 	}
+ 	Unlock(c->lock);
+ }
+diff --git a/src/Cedar/Server.h b/src/Cedar/Server.h
+--- a/src/Cedar/Server.h
++++ b/src/Cedar/Server.h
+@@ -276,6 +276,9 @@
+ 	IP ListenIP;						// Listen IP
+ 	bool StrictSyslogDatetimeFormat;	// Make syslog datetime format strict RFC3164
+ 	bool DisableJsonRpcWebApi;					// Disable JSON-RPC Web API
++
++	IP JsonRpcWebApiAllowedSubnetAddr;  // If set, allow access to JSON-RPC Web API from
++	IP JsonRpcWebApiAllowedSubnetMask;  //   this subnet only
+ };
+ 
+ 
+diff --git a/src/Mayaqua/Network.c b/src/Mayaqua/Network.c
+--- a/src/Mayaqua/Network.c
++++ b/src/Mayaqua/Network.c
+@@ -6999,6 +6999,18 @@
+ 	}
+ }
+ 
++// Format IP and subnet mask as "<ip>/<masksize>"
++void IPAndMaskToStr(char *str, UINT size, IP *ip, IP *subnet)
++{
++	int iplen;
++	UINT masksize;
++
++	IPToStr(str, size, ip);
++	iplen = StrLen(str);
++	masksize = SubnetMaskToInt(subnet);
++	Format(str + iplen, size - iplen, "/%d", masksize);
++}
++
+ // Convert the string to an IP address
+ bool StrToIP6(IP *ip, char *str)
+ {
+diff --git a/src/Mayaqua/Network.h b/src/Mayaqua/Network.h
+--- a/src/Mayaqua/Network.h
++++ b/src/Mayaqua/Network.h
+@@ -1295,6 +1295,7 @@
+ void IP6AddrToStr(char *str, UINT size, IPV6_ADDR *addr);
+ void IPToStr6Array(char *str, UINT size, UCHAR *bytes);
+ void IPToStr6Inner(char *str, IP *ip);
++void IPAndMaskToStr(char *str, UINT size, IP *ip, IP *subnet);
+ void IntToSubnetMask6(IP *ip, UINT i);
+ void IPAnd6(IP *dst, IP *a, IP *b);
+ void GetAllRouterMulticastAddress6(IP *ip);

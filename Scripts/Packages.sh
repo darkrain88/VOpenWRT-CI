@@ -145,6 +145,19 @@ if [ -f "$SOFTETHERVPN5_PATCH" ]; then
 	echo "Removed obsolete softethervpn5 OQS patch: $SOFTETHERVPN5_PATCH"
 fi
 
+# 应用 SoftEtherVPN PR #1861（未合并）：按来源 IP/CIDR 限制 JSON-RPC Web API。
+# 补丁基于 5.2.5192 官方源码生成并验证：https://github.com/SoftEtherVPN/SoftEtherVPN/pull/1861
+SOFTETHERVPN5_PATCH_DIR="./feeds/packages/net/softethervpn5/patches"
+SOFTETHERVPN5_JSONRPC_PATCH="$SOFTETHERVPN5_PATCH_DIR/002-restrict-json-rpc-api-by-ip.patch"
+SOFTETHERVPN5_JSONRPC_SRC="${GITHUB_WORKSPACE:-$PWD}/Scripts/Patches/002-restrict-json-rpc-api-by-ip.patch"
+mkdir -p "$SOFTETHERVPN5_PATCH_DIR"
+if [ -f "$SOFTETHERVPN5_JSONRPC_SRC" ]; then
+	cp -f "$SOFTETHERVPN5_JSONRPC_SRC" "$SOFTETHERVPN5_JSONRPC_PATCH"
+	echo "Installed softethervpn5 JSON-RPC IP/CIDR patch: $SOFTETHERVPN5_JSONRPC_PATCH"
+else
+	echo "WARNING: softethervpn5 JSON-RPC IP/CIDR patch not found: $SOFTETHERVPN5_JSONRPC_SRC"
+fi
+
 #引入私有扩展脚本
 if [ -f "$GITHUB_WORKSPACE/Scripts/PRIVATE.sh" ]; then
 	source "$GITHUB_WORKSPACE/Scripts/PRIVATE.sh"
