@@ -4,18 +4,11 @@
 
 set -euo pipefail
 
-if [ -f "$PWD/include/rust-values.mk" ] && [ -f "$PWD/tools/rust/Makefile" ]; then
-	RUST_VALUES_MK="$PWD/include/rust-values.mk"
-	RUST_MAKEFILE="$PWD/tools/rust/Makefile"
-	RUST_MAKEFILE_DIR="$PWD/tools/rust"
-elif [ -f "$PWD/feeds/packages/lang/rust/rust-values.mk" ] && [ -f "$PWD/feeds/packages/lang/rust/Makefile" ]; then
-	RUST_VALUES_MK="$PWD/feeds/packages/lang/rust/rust-values.mk"
-	RUST_MAKEFILE="$PWD/feeds/packages/lang/rust/Makefile"
-	RUST_MAKEFILE_DIR="$PWD/feeds/packages/lang/rust"
-else
-	echo "OpenWrt Rust build files were not found" >&2
-	exit 1
-fi
+RUST_VALUES_MK="$PWD/include/rust-values.mk"
+RUST_MAKEFILE="$PWD/tools/rust/Makefile"
+RUST_MAKEFILE_DIR="$PWD/tools/rust"
+test -f "$RUST_VALUES_MK"
+test -f "$RUST_MAKEFILE"
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPORT_DIR="${GITHUB_WORKSPACE:-$PWD}/build-reports"
 mkdir -p "$REPORT_DIR"
